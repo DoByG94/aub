@@ -1220,6 +1220,7 @@ const ENTRIES = [
   {category:"marathon", gender:"f", name:"Надежда Ангелова", result:"2:55:45", year:2024, race:"София"},
   {category:"marathon", gender:"f", name:"Силвия Георгиева", result:"2:55:57", year:2025, race:"София"},
   {category:"marathon", gender:"f", name:"Емел Махмуд", result:"2:57:15", year:2026, race:"Рим"},
+  {category:"marathon", gender:"f", name:"Василена Пенова", result:"2:58:45", year:2026, race:"Ларнака"},
   {category:"marathon", gender:"f", name:"Теодора Делчева", result:"2:59:33", year:2025, race:"Бостън"},
 
   // ── ПОЛУМАРАТОН ──────────────────────────────────────────
@@ -1229,8 +1230,9 @@ const ENTRIES = [
   {category:"half", gender:"m", name:"Митко Ценов", result:"1:07:23", year:2019, race:"Стара Загора"},
   {category:"half", gender:"m", name:"Йоло Николов", result:"1:07:24", year:2021, race:"Стара Загора"},
   {category:"half", gender:"m", name:"Стоян Владков", result:"1:07:33", year:2025, race:"Стара Загора"},
-  {category:"half", gender:"m", name:"Мирослав Спасов", result:"1:08:10", year:2025, race:"Хага"},
   {category:"half", gender:"m", name:"Николай Кауфман", result:"1:07:43", year:2026, race:"София"},
+  {category:"half", gender:"m", name:"Мирослав Спасов", result:"1:08:10", year:2025, race:"Хага"},
+  {category:"half", gender:"m", name:"Стилиан Александров", result:"1:08:42", year:2026, race:"Белгдар"},
   {category:"half", gender:"m", name:"Шабан Мустафа", result:"1:09:25", year:2017, race:"Прищина"},
   {category:"half", gender:"m", name:"Александър Божилов", result:"1:10:08", year:2024, race:"Стара Загора"},
   {category:"half", gender:"m", name:"Сава Тодоров", result:"1:10:16", year:2019, race:"Стара Загора"},
@@ -1256,6 +1258,7 @@ const ENTRIES = [
   {category:"half", gender:"f", name:"Радосвета Симеонова", result:"1:20:47", year:2017, race:"Плевен"},
   {category:"half", gender:"f", name:"Диляна Минкина", result:"1:20:55", year:2018, race:"Каварна"},
   {category:"half", gender:"f", name:"Моника Филипова", result:"1:22:28", year:2022, race:"София"},
+  {category:"half", gender:"f", name:"Полина Горасова", result:"1:23:07", year:2026, race:"Бургас"},
   {category:"half", gender:"f", name:"Силвия Дънекова", result:"1:23:34", year:2016, race:"Плевен"},
   {category:"half", gender:"f", name:"Силвия Георгиева", result:"1:23:36", year:2024, race:"София"},
   {category:"half", gender:"f", name:"Мария Николова", result:"1:23:51", year:2024, race:"София"},
@@ -3516,36 +3519,133 @@ function renderRankings(key) {
    SIDE % CALCULATOR
    ═══════════════════════════════════════════════════════ */
 (function() {
-  const inResult = document.getElementById('sideResult');
-  const inWR     = document.getElementById('sideWR');
-  const scoValue = document.getElementById('scoValue');
+  const inResult  = document.getElementById('sideResult');
+  const scoValue  = document.getElementById('scoValue');
+  const wrValue   = document.getElementById('sideWRValue');
+  const discSel   = document.getElementById('pcDiscipline');
+  const pcInputM  = document.getElementById('pcInputM');
+  const pcInputF  = document.getElementById('pcInputF');
+  const gBtns     = document.querySelectorAll('#sideGender .side-gender-btn');
+  const equivBody = document.getElementById('pcEquivBody');
+  const lockIcon  = document.getElementById('sideLock');
+  const eBtns     = document.querySelectorAll('#equivGender .side-gender-btn');
+  let gender = 'M';   // whose record the % is calculated against
+  let tgt    = 'M';   // whose records the equivalent times are based on
 
-  function toSec(str) {
-    const clean = (str || '').trim();
-    const parts = clean.split(':').map(Number);
-    if (parts.length === 3 && parts.every(isFinite)) return parts[0]*3600 + parts[1]*60 + parts[2];
-    if (parts.length === 2 && parts.every(isFinite)) return parts[0]*3600 + parts[1]*60;
-    return null;
+  function isTimeBased() {
+    const ref = CALC_REFERENCES.find(r => r.key === discSel.value);
+    return ref ? ref.timeBased : true;
+  }
+
+  function parseVal(str, timeBased) {
+    const clean = (str || '').replace(/^\*\s*/, '').trim();
+    if (!clean) return null;
+    if (timeBased) {
+      const parts = clean.split(':').map(Number);
+      if (parts.length === 3 && parts.every(isFinite)) return parts[0]*3600 + parts[1]*60 + parts[2];
+      if (parts.length === 2 && parts.every(isFinite)) return parts[0]*60 + parts[1];   // mm:ss
+      return null;
+    }
+    const d = parseFloat(clean.replace(',', '.'));
+    return isFinite(d) ? d : null;
+  }
+
+  // With a category selected the record is read-only (taken from the selected
+  // gender's field in the main controls). With "— Ръчно —" the field is unlocked
+  // and used as a free input for any record.
+  function isManual() { return !discSel.value; }
+
+  function syncLock() {
+    const manual = isManual();
+    wrValue.disabled = !manual;
+    lockIcon.style.display = manual ? 'none' : '';
+    if (manual) {
+      wrValue.value = manualRecord;
+    }
+  }
+
+  let manualRecord = '';
+
+  const EQUIV_KEYS = ['5k', '10k', 'half', 'marathon'];
+
+  function fmtT(sec) {
+    sec = Math.round(sec);
+    const h = Math.floor(sec / 3600);
+    const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+    const sc = String(sec % 60).padStart(2, '0');
+    return h + ':' + m + ':' + sc;
+  }
+
+  // Equivalent time at each distance = that distance's record (selected gender)
+  // divided by the performance fraction (pct / 100).
+  function renderEquiv(pct) {
+    equivBody.innerHTML = EQUIV_KEYS.map(k => {
+      const ref = CALC_REFERENCES.find(r => r.key === k);
+      let val = '—';
+      if (ref && pct !== null && pct > 0) {
+        const rec = parseVal(tgt === 'M' ? ref.m : ref.f, true);
+        if (rec !== null) val = fmtT(rec / (pct / 100));
+      }
+      return '<tr><td class="pc-td-level">' + (ref ? ref.label : k) + '</td>' +
+             '<td class="pc-td-time">' + val + '</td></tr>';
+    }).join('');
   }
 
   function calc() {
-    const rSec  = toSec(inResult.value);
-    const wrSec = toSec(inWR.value);
-    if (rSec !== null && wrSec !== null && wrSec > 0 && rSec > 0) {
-      const pct = (wrSec / rSec) * 100;
+    const tb = isTimeBased();
+    const manual = isManual();
+    if (!manual) wrValue.value = (gender === 'M' ? pcInputM : pcInputF).value.trim();
+    wrValue.placeholder = manual ? (tb ? '2:00:35' : '—') : '—';
+    inResult.placeholder = tb ? '2:30:00' : '250.00';
+
+    const rec = parseVal(wrValue.value, tb);
+    const res = parseVal(inResult.value, tb);
+    if (rec !== null && res !== null && rec > 0 && res > 0) {
+      const pct = tb ? (rec / res) * 100 : (res / rec) * 100;
       scoValue.textContent = pct.toFixed(2) + '%';
       if (pct >= 90)      scoValue.style.color = '#fb923c';
       else if (pct >= 80) scoValue.style.color = '#fef08a';
       else                scoValue.style.color = 'var(--accent)';
+      renderEquiv(pct);
     } else {
       scoValue.textContent = '??%';
       scoValue.style.color = 'var(--accent)';
+      renderEquiv(null);
     }
   }
 
+  function paintSwitch(btns, g) {
+    btns.forEach(b => {
+      const on = b.dataset.g === g;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  // Record switch: changes which record the % is calculated against.
+  // The equivalent switch follows it by default, but can then be flipped on its own.
+  gBtns.forEach(btn => btn.addEventListener('click', () => {
+    gender = btn.dataset.g;
+    tgt = gender;
+    paintSwitch(gBtns, gender);
+    paintSwitch(eBtns, tgt);
+    calc();
+  }));
+
+  // Equivalent switch: keeps the % as is, only changes whose records the equivalent times use.
+  eBtns.forEach(btn => btn.addEventListener('click', () => {
+    tgt = btn.dataset.g;
+    paintSwitch(eBtns, tgt);
+    calc();
+  }));
+
   inResult.addEventListener('input', calc);
-  inWR.addEventListener('input', calc);
-  calc(); // pre-calculate with default values
+  wrValue.addEventListener('input', () => { if (isManual()) { manualRecord = wrValue.value; calc(); } });
+  discSel.addEventListener('change', () => { syncLock(); calc(); });
+  pcInputM.addEventListener('input', calc);
+  pcInputF.addEventListener('input', calc);
+  syncLock();
+  calc();
 })();
 
 /* ═══════════════════════════════════════════════════════
@@ -5656,24 +5756,75 @@ function renderRankings(key) {
     align-items: flex-start;
   }
   .pc-table-wrap {
-    flex: 0 0 66.666%;
-    max-width: 66.666%;
+    flex: 0 0 36%;
+    max-width: 36%;
     overflow-x: auto;
   }
-  .pc-side-calc {
-    flex: 1 1 0;
-    min-width: 200px;
+  .pc-equiv-wrap {
+    flex: 0 0 31%;
+    max-width: 31%;
+    overflow-x: auto;
+  }
+  /* All three panels are cards with the same look */
+  .pc-side-calc, .pc-equiv-wrap, .pc-table-wrap {
+    box-sizing: border-box;
     background: var(--bg2);
     border: 1px solid var(--border);
     padding: 1.2rem 1.4rem 1.4rem;
+    overflow-x: auto;
+  }
+  .pc-body-layout { align-items: stretch; }
+  .pc-side-calc {
+    flex: 1 1 0;
+    min-width: 200px;
     display: flex;
     flex-direction: column;
     gap: 0;
   }
-  .pc-side-title { display: none; }
-  .pc-side-calc .pc-control-group {
+  .pc-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
     margin-bottom: 0.9rem;
+    min-height: 1.9rem;
   }
+  .pc-equiv-wrap .pc-td-level { min-width: 0; }
+  .pc-equiv-wrap .pc-td-time { min-width: 0; text-align: center; }
+  .pc-table-wrap .pc-td-level, .pc-table-wrap .pc-td-time { min-width: 0; }
+  /* tables inside the cards: transparent header, boxed like the calculator's fields */
+  .pc-equiv-wrap .pc-table thead th,
+  .pc-table-wrap .pc-table thead th { background: transparent; }
+  .pc-side-calc .pc-control-group { margin-bottom: 0.9rem; }
+  .side-gender-switch {
+    display: inline-flex;
+    align-self: flex-start;
+    border: 1px solid var(--border);
+    background: var(--bg3);
+  }
+  .side-gender-btn {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.1rem;
+    line-height: 1;
+    padding: 0.3rem 0.8rem;
+    background: transparent;
+    color: var(--text-muted);
+    border: none;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .side-gender-btn + .side-gender-btn { border-left: 1px solid var(--border); }
+  .side-gender-btn:hover { color: var(--text); }
+  .side-gender-btn.male.active   { background: var(--male);   color: #fff; }
+  .side-gender-btn.female.active { background: var(--female); color: #fff; }
+  .side-record-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+  .side-record-wrap { flex: 1 1 auto; min-width: 0; }
+  .side-record-wrap .pc-input { width: 100%; }
+  .side-record-row .side-gender-switch { align-self: stretch; }
   .pc-side-calc .pc-input {
     min-width: unset;
     width: 100%;
@@ -5688,14 +5839,6 @@ function renderRankings(key) {
     font-family: 'Barlow Condensed', sans-serif;
     letter-spacing: 0.05em;
     text-align: center;
-  }
-  .pc-side-output .sco-label {
-    font-size: 0.68rem;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    display: block;
-    margin-bottom: 0.35rem;
   }
   .pc-side-output .sco-value {
     font-size: 2.6rem;
@@ -6277,7 +6420,50 @@ function renderRankings(key) {
     </div>
   </div>
   <div class="pc-body-layout">
+    <div class="pc-side-calc">
+      <div class="pc-control-group">
+        <label class="pc-label">Рекорд</label>
+        <div class="side-record-row">
+          <div class="pc-input-wrap side-record-wrap">
+            <input id="sideWRValue" class="pc-input" type="text" value="" placeholder="—" disabled>
+            <span class="pc-locked-icon" id="sideLock">🔒</span>
+          </div>
+          <div class="side-gender-switch" id="sideGender" role="group" aria-label="Пол">
+            <button type="button" class="side-gender-btn male active" data-g="M" aria-pressed="true">♂</button>
+            <button type="button" class="side-gender-btn female" data-g="F" aria-pressed="false">♀</button>
+          </div>
+        </div>
+      </div>
+      <div class="pc-control-group">
+        <label class="pc-label">Резултат</label>
+        <input id="sideResult" class="pc-input" type="text" placeholder="2:30:00">
+      </div>
+      <div id="sideOutput" class="pc-side-output">
+        <span class="sco-value" id="scoValue">??%</span>
+      </div>
+    </div>
+    <div id="pcEquivWrap" class="pc-equiv-wrap">
+      <div class="pc-card-head">
+        <span class="pc-label">Еквивалент</span>
+        <div class="side-gender-switch" id="equivGender" role="group" aria-label="Еквивалент за пол">
+          <button type="button" class="side-gender-btn male active" data-g="M" aria-pressed="true">♂</button>
+          <button type="button" class="side-gender-btn female" data-g="F" aria-pressed="false">♀</button>
+        </div>
+      </div>
+      <table class="pc-table">
+        <thead>
+          <tr>
+            <th class="pc-th-level">Дистанция</th>
+            <th class="pc-th-time">Време</th>
+          </tr>
+        </thead>
+        <tbody id="pcEquivBody"></tbody>
+      </table>
+    </div>
     <div id="pcTableWrap" class="pc-table-wrap" style="display:none">
+      <div class="pc-card-head">
+        <span class="pc-label">Нива</span>
+      </div>
       <table class="pc-table">
         <thead>
           <tr>
@@ -6288,19 +6474,6 @@ function renderRankings(key) {
         </thead>
         <tbody id="pcTbody"></tbody>
       </table>
-    </div>
-    <div class="pc-side-calc">
-      <div class="pc-control-group">
-        <label class="pc-label">Най-добро постижение</label>
-        <input id="sideWR" class="pc-input" type="text" placeholder="2:00:35">
-      </div>
-      <div class="pc-control-group">
-        <label class="pc-label">Резултат</label>
-        <input id="sideResult" class="pc-input" type="text" placeholder="2:30:00">
-      </div>
-      <div id="sideOutput" class="pc-side-output">
-        <span class="sco-value" id="scoValue">??%</span>
-      </div>
     </div>
   </div>
 </div>
