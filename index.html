@@ -3570,6 +3570,15 @@ function renderRankings(key) {
 
   const EQUIV_KEYS = ['5k', '10k', 'half', 'marathon'];
 
+  // Use the same average-top-10 baselines as the Performance Ranking tab
+  // wherever both tabs cover the same distance.
+  const AVG_TOP_10_KEYS = {
+    '5k':      { M: 'm5k',  F: 'f5k'  },
+    '10k':     { M: 'm10k', F: 'f10k' },
+    'half':    { M: 'mhm',  F: 'fhm'  },
+    'marathon':{ M: 'mm',   F: 'fm'   }
+  };
+
   function fmtT(sec) {
     sec = Math.round(sec);
     const h = Math.floor(sec / 3600);
@@ -3578,14 +3587,16 @@ function renderRankings(key) {
     return h + ':' + m + ':' + sc;
   }
 
-  // Equivalent time at each distance = that distance's record (selected gender)
-  // divided by the performance fraction (pct / 100).
+  // Equivalent time at each distance = that distance's average-top-10
+  // baseline (selected target gender) divided by the performance fraction.
   function renderEquiv(pct) {
     equivBody.innerHTML = EQUIV_KEYS.map(k => {
       const ref = CALC_REFERENCES.find(r => r.key === k);
       let val = '—';
-      if (ref && pct !== null && pct > 0) {
-        const rec = parseVal(tgt === 'M' ? ref.m : ref.f, true);
+      if (pct !== null && pct > 0) {
+        const avgKey = AVG_TOP_10_KEYS[k] && AVG_TOP_10_KEYS[k][tgt];
+        const rec = avgKey ? parseVal(AVG_TOP_10[avgKey], true)
+                           : (ref ? parseVal(tgt === 'M' ? ref.m : ref.f, true) : null);
         if (rec !== null) val = fmtT(rec / (pct / 100));
       }
       return '<tr><td class="pc-td-level">' + (ref ? ref.label : k) + '</td>' +
@@ -3600,7 +3611,12 @@ function renderRankings(key) {
     wrValue.placeholder = manual ? (tb ? '2:00:35' : '—') : '—';
     inResult.placeholder = tb ? '2:30:00' : '250.00';
 
-    const rec = parseVal(wrValue.value, tb);
+    const selectedAvgKey = !manual && AVG_TOP_10_KEYS[discSel.value]
+      ? AVG_TOP_10_KEYS[discSel.value][gender]
+      : null;
+    const rec = selectedAvgKey
+      ? parseVal(AVG_TOP_10[selectedAvgKey], true)
+      : parseVal(wrValue.value, tb);
     const res = parseVal(inResult.value, tb);
     if (rec !== null && res !== null && rec > 0 && res > 0) {
       const pct = tb ? (rec / res) * 100 : (res / rec) * 100;
